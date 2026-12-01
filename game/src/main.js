@@ -110,6 +110,7 @@ class Game {
         case 'Digit3': this.tryBuild('cooked'); break;
         case 'Digit4': this.tryBuild('shelter'); break;
         case 'Digit5': this.tryBuild('eat'); break;
+        case 'Digit6': this.tryBuild('sleep'); break;
       }
     });
     window.addEventListener('keyup', (e) => {
@@ -166,7 +167,7 @@ class Game {
       [5000, 'E gathers the nearest thing · click aims at what you point at'],
       [10000, 'Wolves take 2 hatchet hits — firelight and a lit torch hold them back'],
       [15000, 'Cooked meat heals +25 — cook it inside the firelight ring (3), eat with 5'],
-      [20000, 'Raise a shelter (4) and sleep in it to skip the night'],
+      [20000, 'Raise a shelter (4) and sleep in it to skip the night — E beside it, or button 6'],
     ];
     for (const [ms, text] of notes) {
       setTimeout(() => { if (this.started && !this.state.over) this.hud.toast(text, 3); }, ms);
@@ -183,13 +184,16 @@ class Game {
       if (this.interactQueue.length < 2) this.interactQueue.push(clickEvent || null);
       return;
     }
-    // Sleeping in a shelter beats fighting the night.
-    const shelter = this.world.nearestShelter(this.player.pos, 3.2);
-    if (shelter && this.state.isNight) { this.sleep(); return; }
     // A wolf close by always wins the swing: fighting must never chop the
     // tree standing next to the thing biting you.
     const wolf = this.wolves.nearestWolf(this.player.pos, CONFIG.wolfPriorityRange);
     if (wolf) { this.swingAt(wolf); return; }
+    // Sleeping in a shelter beats fighting the night — but only after the
+    // fight is won: a wolf in range always gets the swing first, and the
+    // shelter's reach (5 m) is wider than its wall (2.2 m), so standing at
+    // the campfire still counts as beside the tent.
+    const shelter = this.world.nearestShelter(this.player.pos, CONFIG.sleepRange);
+    if (shelter && this.state.isNight) { this.sleep(); return; }
     // A click aims at the thing under the cursor; E takes what the player
     // is looking at first — the label under the crosshair and the swing
     // must name the same node. A nearer node at the player's feet used to
@@ -204,7 +208,17 @@ class Game {
     if (!target) target = this.centerNode();
     if (!target) target = this.world.nearestGatherable(this.player.pos, CONFIG.gatherRange + CONFIG.gatherRangeSlack);
     if (target) this.swingAt(target);
-    else this.tooFarFeedback();
+    else if (this.world.nearestShelter(this.player.pos, CONFIG.sleepRange) && !this.state.isNight) {
+      // Beside the shelter by day, E says when sleep is possible instead of
+      // the generic "Too far": the mechanic must be teachable, not guessed.
+      this.hud.setTarget('Shelter — sleep here at night');
+      this.tooFarUntil = this.clock.elapsedTime + 1.0;
+      const now = this.clock.elapsedTime;
+      if (now - this.lastTooFarToast >= 1.0) {
+        this.lastTooFarToast = now;
+        this.hud.toast('Sleep at night — press E beside the shelter after dark');
+      }
+    } else this.tooFarFeedback();
   }
 
   // What the crosshair (screen centre) points at, in E reach — the node
@@ -324,12 +338,35 @@ class Game {
     }
     const hits = this.raycaster.intersectObjects(
       [this.world.trunks, this.world.canopies, this.world.rockMesh, this.world.tuftMesh, this.world.bushMesh, this.world.berryMesh], false);
+    // A shelter in sleep reach names itself under the crosshair, so the
+    // tent is findable in the dark and E-to-sleep is visible before the
+    // press. At night the label wins over nodes (E sleeps first); by day it
+    // only shows when the crosshair is on nothing (E would gather instead).
+    // A "Too far" pin from a failed press keeps its second either way.
+    const shelterNear = this.world.nearestShelter(this.player.pos, CONFIG.sleepRange);
+    let shelterFaced = null;
+    if (shelterNear) {
+      const dx = shelterNear.pos.x - this.player.pos.x, dz = shelterNear.pos.z - this.player.pos.z;
+      const d = Math.hypot(dx, dz);
+      const fx = -Math.sin(this.player.camYaw), fz = -Math.cos(this.player.camYaw);
+      if (d > 0.001 && (dx * fx + dz * fz) / d > 0.3) shelterFaced = shelterNear;
+    }
+    if (shelterFaced && this.state.isNight && !keepFar) {
+      this.world.showTargetRing(shelterFaced.pos, 3.0);
+      this.hud.setTarget('Shelter — press E to sleep till dawn');
+      return;
+    }
     for (const hit of hits) {
       const node = this.nodeFromHit(hit);
       if (!node || !node.alive) continue;
       if (node.kind === 'bush' && !node.berries.some((b) => !b.taken)) continue;
       this.world.showTargetRing(node.pos, node.radius + 0.9);
       this.hud.setTarget(this.targetLabel(node));
+      return;
+    }
+    if (shelterFaced && !keepFar) {
+      this.world.showTargetRing(shelterFaced.pos, 3.0);
+      this.hud.setTarget('Shelter — sleep here at night');
       return;
     }
     this.world.hideTargetRing();
@@ -345,6 +382,9 @@ class Game {
   }
 
   gather(target) {
+    // A stale queued swing must never harvest a node that is already spent:
+    // the float and the pack move together, or not at all.
+    if (!target.alive) return;
     // Regrow clocks run on the game's own clock, so a node comes back after
     // the same minutes on every machine.
     const nowSec = this.clock.elapsedTime;
@@ -514,6 +554,14 @@ class Game {
       this.hud.toast('Shelter built — press E beside it at night to sleep till dawn');
       this.hud.updateInventory(this.inventory);
       this.hud.updateCraftButtons(this.inventory);
+    }
+    if (recipeId === 'sleep') {
+      // The explicit way to sleep: the button works from anywhere in camp,
+      // so a missed E press can never strand the night. It still needs a
+      // shelter and the dark — otherwise it says which one is missing.
+      if (!this.world.shelters.length) { this.hud.toast('Raise a shelter first (4) — then sleep in it at night'); return; }
+      if (!this.state.isNight) { this.hud.toast('Sleep at night — the shelter waits for dark'); return; }
+      this.sleep();
     }
   }
 

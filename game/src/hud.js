@@ -96,7 +96,9 @@ export class Hud {
   updateCraftButtons(inv) {
     for (const btn of document.querySelectorAll('#craft button')) {
       const recipe = btn.dataset.recipe;
-      btn.disabled = !inv.canAfford(recipe);
+      // Sleep is not a purchase: it is enabled once a shelter stands, and
+      // the click itself says if it is still day.
+      btn.disabled = recipe === 'sleep' ? inv.sheltersBuilt < 1 : !inv.canAfford(recipe);
     }
   }
 

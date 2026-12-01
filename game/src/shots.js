@@ -55,8 +55,8 @@ export function applyShotPreset(game, shot) {
   const done = [];
   if (shot === 'day') {
     // Morning, still gathering: the player picking emberberries in the open
-    // meadow, shelter already raised, but no fire yet — the campfire is still
-    // to build before dark, so objective 2 stays open.
+    // meadow, no shelter yet and no fire yet — the shelter and the campfire
+    // are still to build before dark, so objectives 2 and 5 stay open.
     const pine = clearingPine(world);
     let bush = null; let bd = 1e9;
     for (const b of world.bushes) {
@@ -67,8 +67,6 @@ export function applyShotPreset(game, shot) {
     const bx = bush ? bush.pos.x : pine.pos.x, bz = bush ? bush.pos.z : pine.pos.z + 6;
     place(bx, bz + 1.5, bx, bz);
     player.camYaw = 1.05; player.camPitch = 0.32; player.camDist = 8.5;
-    world.addShelter(new THREE.Vector3(player.pos.x - 5, 0, player.pos.z - 1));
-    inventory.sheltersBuilt = 1;
     game.state.timeFrac = 0.16;
     game.setWeather('clear');
     wolves.spawn(new THREE.Vector3(player.pos.x + 2, 0, player.pos.z - 5));
@@ -126,7 +124,9 @@ export function applyShotPreset(game, shot) {
     player.setTorch(true);
     inventory.add('torch', 1);
     player.startSwing();
-    wolves.spawn(new THREE.Vector3(-10.5, 0, 12));
+    // The wolf lunges from dry ground in front of the player — the pond
+    // (centre -16, 13, radius 7.5) is behind it, so it never reads as wading.
+    wolves.spawn(new THREE.Vector3(-6.5, 0, 14));
     done.push(1, 2, 3);
     toastText = 'A wolf lunges! 2 hatchet hits drive it off — click or press E';
   }

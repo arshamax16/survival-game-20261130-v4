@@ -12,6 +12,10 @@
 // with the v2 browser-playtest fixes on top (E feedback + queue, shelter and
 // fire collision, wolves that lunge at the camp's edge, findable berries,
 // per-chop yields, the firelight cook ring, visible heal numbers).
+// v4 hands in the sleep-fixed game: same entrypoint, same dossier shape,
+// with the v3 browser-playtest finding fixed — sleeping beside a shelter at
+// night now works (wider sleep reach, E priority wolf > sleep > nodes, an
+// explicit Sleep Till Dawn button, and a hover label that says so).
 
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
